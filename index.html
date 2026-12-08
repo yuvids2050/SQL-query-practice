@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SQL Practice Simulator</title>
+<meta name="claude:search" content="An in-browser SQL practice simulator with a lesson list from basic SELECT to CTEs and window functions. It shows sample tables, a query editor and a results panel, and runs real SQLite. Includes a 100-row employees table and a 50-row projects table for practising joins. Dark navy look with cyan and orange accents, works on phones and desktops.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+<style>
+:root{--bg:#060b18;--panel:#0c1426;--line:#1c2b4a;--text:#e6edf8;--dim:#7e8db0;--cyan:#12b5ff;--orange:#ff8a2a;--green:#22c55e;--red:#ff5d6c;--sans:Inter,system-ui,-apple-system,Segoe UI,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#eef3fb;--panel:#fff;--line:#cfdaee;--text:#0c1426;--dim:#5a6a8c;--cyan:#0679b8;--orange:#c85a00}}
+:root[data-theme="dark"]{--bg:#060b18;--panel:#0c1426;--line:#1c2b4a;--text:#e6edf8;--dim:#7e8db0;--cyan:#12b5ff;--orange:#ff8a2a}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 var(--sans)}
+header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:20px;font-weight:800;margin:0;flex:1}
+header h1 b{color:var(--cyan)}
+button{font:600 14px var(--sans);cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:9px 14px}
+button:focus-visible,textarea:focus-visible,.lesson:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+button.run{background:var(--cyan);border-color:var(--cyan);color:#021423}
+.app{display:grid;grid-template-columns:270px 1fr;gap:16px;padding:16px;max-width:1300px;margin:0 auto}
+#lessons{display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 100px);overflow:auto;position:sticky;top:12px}
+#lessons h3{margin:12px 4px 2px;font-size:13px;color:var(--dim);font-weight:600}
+.lesson{text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;width:100%}
+.lesson small{display:block;color:var(--dim);font-weight:400;font-size:12px}
+.lesson.on{border-color:var(--cyan);box-shadow:inset 3px 0 var(--cyan)}
+main{display:flex;flex-direction:column;gap:14px;min-width:0}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.pane>h2{margin:0;padding:10px 14px;font-size:14px;font-weight:600;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pane>h2 span.meta{margin-left:auto;color:var(--dim);font-weight:400;font-size:12px}
+#tabs{display:flex;gap:6px;padding:10px 14px 0;flex-wrap:wrap}
+#tabs button{padding:6px 12px;font-size:13px}
+#tabs button.on{background:var(--cyan);color:#021423;border-color:var(--cyan)}
+#tabs button.on.alt{background:var(--orange);border-color:var(--orange)}
+.scroll{overflow:auto;max-height:300px;margin:10px 14px 14px;border:1px solid var(--line);border-radius:8px}
+#res .scroll{max-height:380px;margin-top:12px}
+table{border-collapse:collapse;width:100%;font:13px var(--mono)}
+th{position:sticky;top:0;background:var(--cyan);color:#021423;text-align:left;padding:7px 12px;white-space:nowrap}
+.alt-t th{background:var(--orange)}
+td{padding:6px 12px;border-top:1px solid var(--line);white-space:nowrap}
+td.n{color:var(--dim);font-style:italic}
+.schema{padding:10px 14px 0;color:var(--dim);font:12px var(--mono)}
+#q{display:block;width:calc(100% - 28px);margin:12px 14px 0;min-height:150px;resize:vertical;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:12px;font:14px/1.5 var(--mono);tab-size:2}
+.bar{display:flex;gap:8px;padding:12px 14px;align-items:center;flex-wrap:wrap}
+.bar .hint{color:var(--dim);font-size:12px;margin-left:auto}
+.msg{padding:12px 14px 14px;font:13px var(--mono)}
+.err{color:var(--red);white-space:pre-wrap}.ok{color:var(--green)}.empty{color:var(--dim);font-family:var(--sans)}
+#menu{display:none}
+@media (max-width:820px){
+.app{grid-template-columns:1fr;padding:12px}
+#menu{display:inline-block}
+#lessons{display:none;position:static;max-height:50vh}
+#lessons.open{display:flex}
+.bar .hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header>
+<h1>SQL <b>Practice</b> Simulator</h1>
+<button id="menu" aria-expanded="false">Lessons</button>
+<button id="reset" title="Restore the original tables">Reset data</button>
+</header>
+<div class="app">
+<nav id="lessons" aria-label="Lessons"></nav>
+<main>
+<section class="pane" id="db"><h2>Database <span class="meta" id="dbmeta"></span></h2><div id="tabs"></div><div class="schema" id="schema"></div><div class="scroll" id="grid"></div></section>
+<section class="pane"><h2>Query</h2>
+<textarea id="q" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="SQL query"></textarea>
+<div class="bar"><button class="run" id="run">Run query</button><button id="clear">Clear</button><span class="hint">Ctrl/Cmd + Enter to run</span></div></section>
+<section class="pane" id="res"><h2>Result <span class="meta" id="rmeta"></span></h2><div id="out"><div class="msg empty">Pick a lesson or write a query, then press Run.</div></div></section>
+</main>
+</div>
+<script src="sql-asm.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LESSONS=[
+["Basics",[
+["Select everything","Read all rows","SELECT * FROM employees;"],
+["Pick columns","Choose what to show","SELECT first_name, last_name, salary\nFROM employees;"],
+["Filter with WHERE","Rows that match","SELECT first_name, department, salary\nFROM employees\nWHERE department = 'Engineering' AND salary > 80000;"],
+["IN, LIKE, BETWEEN","Flexible filters","SELECT first_name, city, age\nFROM employees\nWHERE city IN ('Mumbai','Delhi')\n  AND first_name LIKE 'A%'\n  AND age BETWEEN 25 AND 40;"],
+["Sort and limit","Top 10 earners","SELECT first_name, last_name, salary\nFROM employees\nORDER BY salary DESC\nLIMIT 10;"],
+["Distinct values","Remove duplicates","SELECT DISTINCT department FROM employees;"]]],
+["Aggregates",[
+["Count and average","Summaries","SELECT COUNT(*) AS total, ROUND(AVG(salary)) AS avg_salary,\n       MIN(salary) AS lowest, MAX(salary) AS highest\nFROM employees;"],
+["GROUP BY","One row per group","SELECT department, COUNT(*) AS people, ROUND(AVG(salary)) AS avg_salary\nFROM employees\nGROUP BY department\nORDER BY avg_salary DESC;"],
+["HAVING","Filter groups","SELECT city, COUNT(*) AS people\nFROM employees\nGROUP BY city\nHAVING COUNT(*) > 10;"]]],
+["Joins",[
+["INNER JOIN","Employees with projects","SELECT e.first_name, e.department, p.project_name, p.budget\nFROM employees e\nINNER JOIN projects p ON p.lead_id = e.id;"],
+["LEFT JOIN","Keep unmatched rows","SELECT e.first_name, p.project_name\nFROM employees e\nLEFT JOIN projects p ON p.lead_id = e.id\nWHERE p.project_id IS NULL;"],
+["Join + GROUP BY","Budget per lead","SELECT e.first_name, COUNT(*) AS projects, SUM(p.budget) AS total_budget\nFROM employees e\nJOIN projects p ON p.lead_id = e.id\nGROUP BY e.id\nORDER BY total_budget DESC;"],
+["Self join","Employee and manager","SELECT e.first_name AS employee, m.first_name AS manager\nFROM employees e\nLEFT JOIN employees m ON m.id = e.manager_id;"]]],
+["Subqueries",[
+["Subquery in WHERE","Above average pay","SELECT first_name, salary\nFROM employees\nWHERE salary > (SELECT AVG(salary) FROM employees)\nORDER BY salary;"],
+["IN subquery","People who lead projects","SELECT first_name, last_name\nFROM employees\nWHERE id IN (SELECT lead_id FROM projects WHERE status = 'Active');"],
+["Correlated subquery","Above own department average","SELECT first_name, department, salary\nFROM employees e\nWHERE salary > (SELECT AVG(salary) FROM employees WHERE department = e.department);"]]],
+["CTEs",[
+["Basic CTE","Name a step","WITH dept_avg AS (\n  SELECT department, AVG(salary) AS avg_salary\n  FROM employees\n  GROUP BY department\n)\nSELECT e.first_name, e.department, e.salary, ROUND(d.avg_salary) AS dept_avg\nFROM employees e\nJOIN dept_avg d ON d.department = e.department\nWHERE e.salary > d.avg_salary;"],
+["Multiple CTEs","Chain steps","WITH lead_budget AS (\n  SELECT lead_id, SUM(budget) AS total FROM projects GROUP BY lead_id\n),\ntop_leads AS (\n  SELECT * FROM lead_budget WHERE total > 200000\n)\nSELECT e.first_name, e.department, t.total\nFROM top_leads t\nJOIN employees e ON e.id = t.lead_id\nORDER BY t.total DESC;"],
+["Recursive: numbers","Generate a series","WITH RECURSIVE n(x) AS (\n  SELECT 1\n  UNION ALL\n  SELECT x + 1 FROM n WHERE x < 10\n)\nSELECT x, x * x AS square FROM n;"],
+["Recursive: org chart","Walk the hierarchy","WITH RECURSIVE chain(id, first_name, manager_id, level) AS (\n  SELECT id, first_name, manager_id, 0 FROM employees WHERE manager_id IS NULL\n  UNION ALL\n  SELECT e.id, e.first_name, e.manager_id, c.level + 1\n  FROM employees e JOIN chain c ON e.manager_id = c.id\n)\nSELECT level, COUNT(*) AS people FROM chain GROUP BY level;"]]],
+["Window functions",[
+["ROW_NUMBER","Number rows per group","SELECT first_name, department, salary,\n       ROW_NUMBER() OVER (PARTITION BY department ORDER BY salary DESC) AS rn\nFROM employees;"],
+["Top 3 per department","Window + CTE","WITH ranked AS (\n  SELECT first_name, department, salary,\n         RANK() OVER (PARTITION BY department ORDER BY salary DESC) AS rnk\n  FROM employees\n)\nSELECT * FROM ranked WHERE rnk <= 3\nORDER BY department, rnk;"],
+["Running total","SUM OVER","SELECT id, first_name, salary,\n       SUM(salary) OVER (ORDER BY id) AS running_total\nFROM employees\nLIMIT 20;"],
+["LAG and LEAD","Compare with neighbours","SELECT id, first_name, hire_date,\n       LAG(hire_date) OVER (ORDER BY hire_date) AS previous_hire\nFROM employees\nORDER BY hire_date\nLIMIT 20;"]]],
+["Advanced",[
+["CASE","Conditional labels","SELECT first_name, salary,\n  CASE WHEN salary >= 120000 THEN 'High'\n       WHEN salary >= 70000 THEN 'Mid'\n       ELSE 'Entry' END AS band\nFROM employees;"],
+["UNION","Stack results","SELECT first_name AS name, 'employee' AS kind FROM employees WHERE id <= 3\nUNION\nSELECT project_name, 'project' FROM projects WHERE project_id <= 3;"],
+["Dates","Hires per year","SELECT strftime('%Y', hire_date) AS year, COUNT(*) AS hires\nFROM employees\nGROUP BY year\nORDER BY year;"],
+["INSERT / UPDATE / DELETE","Change data","UPDATE employees SET salary = salary * 1.10 WHERE department = 'Sales';\nSELECT department, ROUND(AVG(salary)) FROM employees GROUP BY department;"],
+["Create a view","Save a query","CREATE VIEW IF NOT EXISTS high_paid AS\nSELECT * FROM employees WHERE salary > 100000;\nSELECT COUNT(*) FROM high_paid;"]]]
+];
+let db,SQL,cur;
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function build(){
+ const r=rng(42),pick=a=>a[Math.floor(r()*a.length)],int=(a,b)=>a+Math.floor(r()*(b-a+1));
+ const F=["Aarav","Priya","Rohan","Ananya","Vikram","Neha","Arjun","Sneha","Karan","Isha","Amit","Pooja","Rahul","Divya","Aditya","Meera","Sanjay","Kavya","Nikhil","Riya"];
+ const L=["Sharma","Patel","Singh","Gupta","Reddy","Khan","Mehta","Nair","Iyer","Das","Joshi","Verma","Rao","Shah","Bose"];
+ const D={Engineering:["Software Engineer","Senior Engineer","QA Analyst"],Sales:["Sales Executive","Account Manager"],Marketing:["Content Lead","SEO Analyst"],HR:["Recruiter","HR Manager"],Finance:["Accountant","Financial Analyst"],Support:["Support Agent","Team Lead"]};
+ const C=["Mumbai","Delhi","Bengaluru","Chennai","Pune","Hyderabad"],dn=Object.keys(D);
+ db=new SQL.Database();
+ db.run("CREATE TABLE employees(id INTEGER PRIMARY KEY,first_name TEXT,last_name TEXT,department TEXT,job_title TEXT,salary INTEGER,hire_date TEXT,city TEXT,manager_id INTEGER,age INTEGER);CREATE TABLE projects(project_id INTEGER PRIMARY KEY,project_name TEXT,lead_id INTEGER,department TEXT,budget INTEGER,status TEXT);");
+ let s=db.prepare("INSERT INTO employees VALUES(?,?,?,?,?,?,?,?,?,?)");
+ for(let i=1;i<=100;i++){const d=pick(dn),y=int(2015,2025),m=int(1,12),dd=int(1,28);
+  s.run([i,pick(F),pick(L),d,pick(D[d]),int(30,150)*1000,`${y}-${String(m).padStart(2,'0')}-${String(dd).padStart(2,'0')}`,pick(C),i<=5?null:int(1,Math.min(i-1,25)),int(22,58)])}
+ s.free();
+ const N=["Atlas","Beacon","Comet","Delta","Echo","Falcon","Gemini","Horizon","Ion","Jupiter"],T=["Portal","Migration","Revamp","Analytics","Launch"];
+ s=db.prepare("INSERT INTO projects VALUES(?,?,?,?,?,?)");
+ for(let i=1;i<=50;i++)s.run([i,pick(N)+" "+pick(T),int(1,60),pick(dn),int(5,50)*10000,pick(["Active","Planned","Done"])]);
+ s.free();
+}
+let tab="employees";
+function tableHTML(cols,rows,alt){
+ if(!cols.length)return"";
+ return`<table class="${alt?'alt-t':''}"><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(v=>v===null?'<td class="n">NULL</td>':`<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`}
+function showTables(){
+ const names=db.exec("SELECT name FROM sqlite_master WHERE type IN ('table','view') ORDER BY type DESC,name")[0]?.values.map(v=>v[0])||[];
+ if(!names.includes(tab))tab=names[0];
+ $("tabs").innerHTML=names.map((n,i)=>`<button data-t="${n}" class="${n===tab?'on':''} ${n!==names[0]?'alt':''}">${esc(n)}</button>`).join("");
+ const info=db.exec(`PRAGMA table_info("${tab}")`)[0].values;
+ const cnt=db.exec(`SELECT COUNT(*) FROM "${tab}"`)[0].values[0][0];
+ $("schema").textContent=info.map(c=>c[1]+" "+(c[2]||"").toLowerCase()).join(", ");
+ $("dbmeta").textContent=`${cnt} rows, ${info.length} columns`;
+ const r=db.exec(`SELECT * FROM "${tab}"`)[0];
+ $("grid").innerHTML=r?tableHTML(r.columns,r.values,tab!==names[0]):'<div class="msg empty">This table is empty.</div>';
+}
+$("tabs").onclick=e=>{const t=e.target.closest("button");if(t){tab=t.dataset.t;showTables()}};
+function run(){
+ const sql=$("q").value.trim();if(!sql){$("out").innerHTML='<div class="msg empty">Write a query first.</div>';return}
+ const t0=performance.now();
+ try{
+  const res=db.exec(sql),ms=(performance.now()-t0).toFixed(1);
+  if(res.length){const r=res[res.length-1];
+   $("out").innerHTML=`<div class="scroll">${tableHTML(r.columns,r.values,false)}</div>`;
+   $("rmeta").textContent=`${r.values.length} rows in ${ms} ms`;
+  }else{
+   $("out").innerHTML=`<div class="msg ok">Done. ${db.getRowsModified()} rows changed.</div>`;
+   $("rmeta").textContent=`${ms} ms`;
+  }
+  showTables();
+ }catch(e){$("out").innerHTML=`<div class="msg err">${esc(e.message)}</div>`;$("rmeta").textContent="error"}
+}
+function loadLesson(btn,sql){document.querySelectorAll(".lesson").forEach(b=>b.classList.remove("on"));btn.classList.add("on");$("q").value=sql;$("lessons").classList.remove("open");$("menu").setAttribute("aria-expanded","false");run();$("q").scrollIntoView({block:"nearest"})}
+function init(){
+ $("lessons").innerHTML=LESSONS.map(([g,items])=>`<h3>${g}</h3>`+items.map(([t,d],i)=>`<button class="lesson" data-g="${g}" data-i="${i}">${t}<small>${d}</small></button>`).join("")).join("");
+ $("lessons").onclick=e=>{const b=e.target.closest(".lesson");if(!b)return;const it=LESSONS.find(x=>x[0]===b.dataset.g)[1][b.dataset.i];loadLesson(b,it[2])};
+ $("menu").onclick=()=>{const o=$("lessons").classList.toggle("open");$("menu").setAttribute("aria-expanded",o)};
+ $("run").onclick=run;
+ $("clear").onclick=()=>{$("q").value="";$("q").focus()};
+ $("reset").onclick=()=>{build();tab="employees";showTables();$("out").innerHTML='<div class="msg ok">Tables restored to the original data.</div>';$("rmeta").textContent=""};
+ $("q").addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();run()}
+  if(e.key==="Tab"){e.preventDefault();const t=e.target,s=t.selectionStart;t.value=t.value.slice(0,s)+"  "+t.value.slice(t.selectionEnd);t.selectionStart=t.selectionEnd=s+2}});
+ $("q").value="SELECT * FROM employees LIMIT 10;";
+ build();showTables();
+}
+initSqlJs().then(S=>{SQL=S;init()}).catch(e=>{$("out").innerHTML=`<div class="msg err">Could not start the SQL engine: ${esc(e.message||e)}</div>`});
+</script>
+</body>
+</html>
